@@ -1,6 +1,8 @@
-# python:3.12-slim-bookworm 是多架构镜像（linux/amd64、linux/arm64），
+# python:3.14-slim-trixie（Debian 13）是多架构镜像（linux/amd64、linux/arm64），
 # 在哪种机器上 build 就得到对应架构；也可以用 buildx 一次构建两种。
-FROM python:3.12-slim-bookworm
+# 固定到补丁版本和摘要：同一个提交每次构建出的镜像都一样；Dependabot（docker）每周检查，
+# 有新的补丁版本或者同一版本重新发布（系统包的安全更新）时提 PR 到 DEV。
+FROM python:3.14.10-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \

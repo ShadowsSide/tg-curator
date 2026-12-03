@@ -4,7 +4,7 @@
 # Curator
 
 [![docker](https://img.shields.io/github/actions/workflow/status/ShadowsSide/tg-curator/docker.yml?branch=DEV&style=flat-square&label=build)](https://github.com/ShadowsSide/tg-curator/actions/workflows/docker.yml)
-![python](https://img.shields.io/badge/Python-3.12-3776ab?style=flat-square&logo=python&logoColor=white)
+![python](https://img.shields.io/badge/Python-3.14-3776ab?style=flat-square&logo=python&logoColor=white)
 [![aiogram](https://img.shields.io/badge/aiogram-3-2ca5e0?style=flat-square&logo=telegram&logoColor=white)](https://github.com/aiogram/aiogram)
 ![platform](https://img.shields.io/badge/platform-amd64%20%7C%20arm64-lightgrey?style=flat-square)
 [![license](https://img.shields.io/github/license/ShadowsSide/tg-curator?style=flat-square)](LICENSE)
@@ -19,7 +19,7 @@ Telegram 频道投稿机器人：用户私聊投稿，管理员在审核群里�
 
 在媒体或互联网语境中，curator 可译为“内容策展人”，指筛选、整理并推荐有价值信息的人。
 
-Curator 基于 Python 3.12、[aiogram 3](https://github.com/aiogram/aiogram) 和 SQLite，用 Docker Compose 一条命令部署。它以长轮询方式运行，**不需要公网 IP，也不需要 HTTPS**，VPS、ARM 服务器、树莓派都能用。
+Curator 基于 Python 3.14、[aiogram 3](https://github.com/aiogram/aiogram) 和 SQLite，用 Docker Compose 一条命令部署。它以长轮询方式运行，**不需要公网 IP，也不需要 HTTPS**，VPS、ARM 服务器、树莓派都能用。
 
 > [!TIP]
 > 从零开始只需要三个值：机器人 token、频道 ID、审核群 ID。跳到[快速开始](#快速开始)，几分钟就能跑起来。
@@ -273,10 +273,10 @@ Telegram 不允许把 GIF 放进相册，每个 GIF 都会单独成为一条投�
 
 ## 开发
 
-需要 Python 3.12（和镜像、CI 一致）：
+需要 Python 3.14（和镜像、CI 一致）：
 
 ```bash
-python3 -m venv .venv && .venv/bin/pip install -r requirements.txt -r requirements-dev.txt
+python3.14 -m venv .venv && .venv/bin/pip install -r requirements.txt -r requirements-dev.txt
 cp .env.example .env && mkdir -p data
 set -a; source .env; set +a
 DB_PATH=./data/bot.db .venv/bin/python -m bot

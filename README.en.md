@@ -4,7 +4,7 @@
 # Curator
 
 [![docker](https://img.shields.io/github/actions/workflow/status/ShadowsSide/tg-curator/docker.yml?branch=DEV&style=flat-square&label=build)](https://github.com/ShadowsSide/tg-curator/actions/workflows/docker.yml)
-![python](https://img.shields.io/badge/Python-3.12-3776ab?style=flat-square&logo=python&logoColor=white)
+![python](https://img.shields.io/badge/Python-3.14-3776ab?style=flat-square&logo=python&logoColor=white)
 [![aiogram](https://img.shields.io/badge/aiogram-3-2ca5e0?style=flat-square&logo=telegram&logoColor=white)](https://github.com/aiogram/aiogram)
 ![platform](https://img.shields.io/badge/platform-amd64%20%7C%20arm64-lightgrey?style=flat-square)
 [![license](https://img.shields.io/github/license/ShadowsSide/tg-curator?style=flat-square)](LICENSE)
@@ -17,7 +17,7 @@ A Telegram channel submission bot: users send posts in a private chat, admins re
 
 </div>
 
-Curator is built with Python 3.12, [aiogram 3](https://github.com/aiogram/aiogram) and SQLite, and deploys with a single Docker Compose command. It uses long polling, so **you don't need a public IP or HTTPS**; a VPS, an ARM server or a Raspberry Pi all work.
+Curator is built with Python 3.14, [aiogram 3](https://github.com/aiogram/aiogram) and SQLite, and deploys with a single Docker Compose command. It uses long polling, so **you don't need a public IP or HTTPS**; a VPS, an ARM server or a Raspberry Pi all work.
 
 > [!TIP]
 > You only need three values to start: the bot token, the channel ID and the review group ID. Jump to [Quick start](#quick-start) and you'll be running in a few minutes. For an English setup, start from `.env.en.example`, which sets `LANGUAGE=en`.
@@ -271,10 +271,10 @@ Telegram doesn't allow GIFs in albums, so each GIF becomes its own submission.
 
 ## Development
 
-Requires Python 3.12 (the same as the image and CI):
+Requires Python 3.14 (the same as the image and CI):
 
 ```bash
-python3 -m venv .venv && .venv/bin/pip install -r requirements.txt -r requirements-dev.txt
+python3.14 -m venv .venv && .venv/bin/pip install -r requirements.txt -r requirements-dev.txt
 cp .env.en.example .env && mkdir -p data
 set -a; source .env; set +a
 DB_PATH=./data/bot.db .venv/bin/python -m bot

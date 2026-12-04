@@ -274,10 +274,17 @@ Telegram doesn't allow GIFs in albums, so each GIF becomes its own submission.
 Requires Python 3.14 (the same as the image and CI):
 
 ```bash
-python3.14 -m venv .venv && .venv/bin/pip install -r requirements.txt -r requirements-dev.txt
+python3.14 -m venv .venv && .venv/bin/pip install --require-hashes -r requirements-dev.txt
 cp .env.en.example .env && mkdir -p data
 set -a; source .env; set +a
 DB_PATH=./data/bot.db .venv/bin/python -m bot
+```
+
+Dependencies are listed in `requirements.in` (runtime) and `requirements-dev.in` (development and CI); `requirements*.txt` are lock files with hashes generated from them, so don't edit them by hand. After changing a `.in` file, regenerate them (CI checks that they are in sync):
+
+```bash
+.venv/bin/pip-compile -q --generate-hashes --strip-extras --allow-unsafe -o requirements.txt requirements.in
+.venv/bin/pip-compile -q --generate-hashes --strip-extras --allow-unsafe -o requirements-dev.txt requirements-dev.in
 ```
 
 Tests need no token and no network. `tests/test_*.py` are unit tests; `tests/live_*.py` are end-to-end tests that start a mock Bot API server and run the real bot process. Each file is a standalone script with a description at the top. Run all tests and the static check (end-to-end tests run in parallel, as many at a time as there are CPU cores, or set it with `-j`; about 2.5 minutes with 8):

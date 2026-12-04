@@ -1,4 +1,4 @@
-# 推送到 DEV 或打 v* 标签时先跑完整测试（test.yml），通过后构建 amd64 + arm64 镜像并发布：
+# 推送到 DEV 或打 v* 标签时先跑完整测试（test.yml），通过后在原生 runner 上分别构建 amd64、arm64 镜像，合并成多架构镜像发布：
 #   - 标签：DEV → dev（合并前在服务器上试新功能）；v* 标签 → 同名，正式版（不带 -，如 v1.2.0）同时更新 latest。
 #     main 推送不触发：main 只通过 DEV → main 的 PR 更新，合并结果和测过的 DEV 是同一份代码，合并后 DEV 又会快进到 main，
 #     再跑一遍是重复的；:dev 就是 main 的代码。不打 sha-xxxxxxx：回滚用版本号
@@ -18,16 +18,19 @@ concurrency:
   group: docker-${{ github.ref }}
   cancel-in-progress: true
 
-permissions:
-  contents: read
-  packages: write
+# 默认不给任何权限，每个任务写明自己需要的
+permissions: {}
 
 env:
   DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
 
 jobs:
-  # 合并 PR 后 DEV 快进到 main 的合并提交：代码和上一次推送到 DEV 的完全一样，那次已经测过并出了 :dev，
-  # 这次不再测试、不再构建（:dev 保持不变）。只在上一次推送的运行成功时才跳过，被取消或失败的照常跑
+  # 推送到 DEV 时和上一次推送比较（只在上一次推送的运行成功时才跳过，被取消或失败的照常跑）：
+  #   - 没有改动（合并 PR 后 DEV 快进到 main 的合并提交，代码和那次完全一样，那次已经测过并出了 :dev）：
+  #     不测试、不构建（:dev 保持不变）
+  #   - 只改了 .md：照常测试，不构建（镜像里没有 .md 文件，:dev 保持不变）
+  # 只改文档也要测试：跳过的测试任务在提交上显示为 “test”，没有必需的检查 “test / test”，
+  # DEV → main 的 PR 会一直等待。所以也不用触发条件里的 paths-ignore（整个运行都不会出现，同样没有这个检查）
   changes:
     runs-on: ubuntu-latest
     permissions:
@@ -35,25 +38,34 @@ jobs:
       actions: read  # 查上一次推送的运行结果
     outputs:
       run: ${{ steps.check.outputs.run }}
+      build: ${{ steps.check.outputs.build }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          persist-credentials: false  # 不把 token 留在 .git/config 里（这里只读本地历史）
       - id: check
         env:
           GH_TOKEN: ${{ github.token }}
           BEFORE: ${{ github.event.before }}
         run: |
-          run=true
+          run=true build=true
           if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/DEV ] \
-             && git cat-file -e "$BEFORE^{commit}" 2>/dev/null && git diff --quiet "$BEFORE" HEAD; then
+             && git cat-file -e "$BEFORE^{commit}" 2>/dev/null \
+             && ! git diff --name-only "$BEFORE" HEAD | grep -qv '\.md$'; then
             ok=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/docker.yml/runs?branch=DEV&head_sha=$BEFORE&status=success" --jq .total_count) || ok=0  # 查询失败就照常跑
             if [ "$ok" -gt 0 ]; then
-              run=false
-              echo "::notice::代码和上一次推送（${BEFORE:0:7}）相同，那次已通过测试并构建，跳过"
+              build=false
+              if git diff --quiet "$BEFORE" HEAD; then
+                run=false
+                echo "::notice::代码和上一次推送（${BEFORE:0:7}）相同，那次已通过测试并构建，跳过"
+              else
+                echo "::notice::和上一次推送（${BEFORE:0:7}）相比只改了 .md：照常测试，不重新构建镜像"
+              fi
             fi
           fi
           echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "build=$build" >> "$GITHUB_OUTPUT"
 
   # 测试没通过就不发布：部署默认拉取 latest（最新的正式版），有问题的版本会直接到用户的服务器上
   test:
@@ -63,14 +75,210 @@ jobs:
     permissions:
       contents: read
 
+  # 每个架构在自己的原生 runner 上构建（不用 QEMU 模拟，arm64 快很多），先在本机跑冒烟测试，
+  # 通过了才按摘要推送到 GHCR、不打标签；两个都成功后由 publish 合并成多架构镜像并打标签。
+  # 公开仓库用 GitHub 托管的 runner，不用自托管
   build:
-    needs: test
+    needs: [changes, test]
     # 只有 DEV 和 v* 标签出镜像。在别的分支（比如 main）上手动运行只跑测试：那里一个标签都不会有，推送会失败
-    if: github.ref == 'refs/heads/DEV' || startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest
+    if: >-
+      needs.changes.outputs.build == 'true'
+      && (github.ref == 'refs/heads/DEV' || startsWith(github.ref, 'refs/tags/v'))
+    name: build (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write  # 按摘要推送到 GHCR
+    strategy:
+      fail-fast: true  # 一个架构失败就不发布，另一个不用再等
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+            uname: x86_64
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            uname: aarch64
+    env:
+      # 冒烟测试：用 docker-compose.yml 加上 tests/docker-compose.smoke.yml（模拟 Bot API），运行刚构建的镜像
+      COMPOSE_FILE: docker-compose.yml:tests/docker-compose.smoke.yml
+      COMPOSE_PROJECT_NAME: tg-curator-smoke-${{ matrix.arch }}
+      SMOKE_IMAGE: tg-curator-smoke:${{ matrix.arch }}
+      SMOKE_TOKEN: "1:ci-dummy-token-must-not-be-logged"
     steps:
+      - name: Runner is native ${{ matrix.uname }}
+        env:
+          WANT: ${{ matrix.uname }}
+        run: |
+          echo "runner machine: $(uname -m)"
+          [ "$(uname -m)" = "$WANT" ]
+
+      # 镜像名必须是小写，仓库所有者名里有大写字母（不叫 IMAGE：docker-compose.yml 用这个变量选镜像，冒烟测试会去拉它）
+      - name: Image name
+        run: echo "GHCR_IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/tg-curator" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@v7
-      - uses: docker/setup-qemu-action@v4
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Login to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # 只用来生成镜像的 OCI 标签（来源、提交、版本号）；镜像标签在 publish 里打。
+      # tags 和 publish 写得一样：版本号标签（org.opencontainers.image.version）取第一个标签，和以前一样是 dev / vX.Y.Z
+      - id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.GHCR_IMAGE }}
+          tags: |
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-') }}
+            type=raw,value=dev,enable=${{ github.ref == 'refs/heads/DEV' }}
+            type=ref,event=tag
+
+      # 先构建到本机（load）跑冒烟测试；下面推送时同一个 builder 刚构建过，全部命中缓存，不会重新构建
+      - name: Build image for smoke test
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/${{ matrix.arch }}
+          load: true
+          tags: ${{ env.SMOKE_IMAGE }}
+          labels: ${{ steps.meta.outputs.labels }}
+          provenance: false
+          sbom: false
+          cache-from: ${{ !startsWith(github.ref, 'refs/tags/') && format('type=gha,scope={0}', matrix.arch) || '' }}
+          cache-to: ${{ !startsWith(github.ref, 'refs/tags/') && format('type=gha,mode=max,scope={0}', matrix.arch) || '' }}
+
+      - name: "Smoke: image architecture is ${{ matrix.arch }}"
+        env:
+          WANT: ${{ matrix.arch }}
+        run: |
+          arch=$(docker image inspect -f '{{.Architecture}}' "$SMOKE_IMAGE")
+          echo "image architecture: ${arch}"
+          [ "$arch" = "$WANT" ]
+
+      - name: "Smoke: start bot against the mock Bot API"
+        run: |
+          {
+            echo "BOT_TOKEN=$SMOKE_TOKEN"
+            echo "REVIEW_CHAT_ID=-1001"
+            echo "CHANNEL_ID=-1002"
+            echo "TELEGRAM_API_URL=http://telegram:8081"
+          } > .env
+          docker compose config --quiet
+          docker compose up -d --no-build
+          for _ in $(seq 60); do
+            if docker compose logs bot | grep -q "Run polling for bot @test_bot"; then
+              docker compose logs bot; exit 0
+            fi
+            sleep 1
+          done
+          echo "bot did not start within 60s"; docker compose logs; exit 1
+
+      - name: "Smoke: native arch, Python version, non-root, writable data"
+        env:
+          WANT_MACHINE: ${{ matrix.uname }}
+        run: |
+          machine=$(docker compose exec -T bot uname -m)
+          echo "machine: $machine"; [ "$machine" = "$WANT_MACHINE" ]
+          want=$(sed -nE 's/^FROM python:([0-9]+\.[0-9]+\.[0-9]+)-.*/\1/p' Dockerfile)
+          got=$(docker compose exec -T bot python -c "import platform; print(platform.python_version())")
+          echo "python: $got (Dockerfile: $want)"; [ -n "$want" ] && [ "$got" = "$want" ]
+          uid=$(docker compose exec -T bot id -u)
+          echo "uid: $uid"; [ "$uid" != 0 ]
+          docker compose exec -T bot sh -c 'test -s /app/data/bot.db && touch /app/data/.write-test && rm /app/data/.write-test'
+
+      - name: "Smoke: HEALTHCHECK is configured and turns healthy"
+        run: |
+          docker image inspect -f '{{json .Config.Healthcheck}}' "$SMOKE_IMAGE" | tee /dev/stderr | grep -q 'bot.health'
+          docker compose exec -T bot python -m bot.health
+          # Docker 自己按 HEALTHCHECK 检查（start-period 30 秒、每 30 秒一次）：等它报 healthy
+          cid=$(docker compose ps -q bot)
+          for _ in $(seq 90); do
+            status=$(docker inspect -f '{{.State.Health.Status}}' "$cid")
+            [ "$status" = healthy ] && { echo "health: $status"; exit 0; }
+            sleep 1
+          done
+          echo "health: $status"; docker inspect -f '{{json .State.Health}}' "$cid"; exit 1
+
+      - name: "Smoke: docker compose stop exits quickly with code 0"
+        run: |
+          cid=$(docker compose ps -q bot)
+          start=$(date +%s)
+          docker compose stop bot
+          elapsed=$(( $(date +%s) - start ))
+          code=$(docker inspect -f '{{.State.ExitCode}}' "$cid")
+          echo "stopped in ${elapsed}s, exit code ${code}"
+          docker compose logs bot | tail -n 5
+          docker compose logs bot | grep -q "Received SIGTERM signal"
+          docker compose logs bot | grep -q "Polling stopped"
+          [ "$code" = 0 ] && [ "$elapsed" -lt 15 ]
+
+      - name: "Smoke: bot token never appears in logs"
+        run: |
+          token_secret=${SMOKE_TOKEN#*:}
+          if docker compose logs | grep -n -F "$token_secret"; then
+            echo "bot token leaked into logs"; exit 1
+          fi
+          echo "token not found in logs"
+
+      - name: "Smoke: dump logs on failure"
+        if: failure()
+        run: docker compose logs || true
+
+      - name: "Smoke: clean up"
+        if: always()
+        run: |
+          docker compose down -v --remove-orphans || true
+          rm -f .env
+
+      - id: push
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/${{ matrix.arch }}
+          outputs: type=image,name=${{ env.GHCR_IMAGE }},push-by-digest=true,name-canonical=true,push=true
+          labels: ${{ steps.meta.outputs.labels }}
+          provenance: false  # 不生成构建证明：否则每个镜像多出 unknown/unknown 条目
+          sbom: false
+          # 只有 DEV 用 gha 缓存：v* 标签（正式版）从头构建，不读也不写缓存，不受任何缓存内容影响
+          cache-from: ${{ !startsWith(github.ref, 'refs/tags/') && format('type=gha,scope={0}', matrix.arch) || '' }}
+          cache-to: ${{ !startsWith(github.ref, 'refs/tags/') && format('type=gha,mode=max,scope={0}', matrix.arch) || '' }}
+
+      - name: Save digest
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          mkdir -p "$RUNNER_TEMP/digests"
+          echo "$DIGEST" > "$RUNNER_TEMP/digests/$ARCH"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: digest-${{ matrix.arch }}
+          path: ${{ runner.temp }}/digests/${{ matrix.arch }}
+          if-no-files-found: error
+          retention-days: 1
+
+  # 把两个架构的镜像合并成多架构镜像并打标签（Docker Hub 启用时从 GHCR 复制过去，标签相同）：
+  #   DEV → dev；v* 标签 → 同名，正式版（不带 -）同时 latest，预发布（v1.3.0-rc1）不动 latest
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      packages: write  # 推送多架构清单（不 checkout，用不到 contents）
+    steps:
+      - name: Image name
+        run: echo "GHCR_IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/tg-curator" >> "$GITHUB_ENV"
+
       - uses: docker/setup-buildx-action@v4
 
       - name: Login to GHCR
@@ -92,20 +300,31 @@ jobs:
         uses: docker/metadata-action@v6
         with:
           images: |
-            ghcr.io/${{ github.repository_owner }}/tg-curator
+            ${{ env.GHCR_IMAGE }}
             name=docker.io/${{ env.DOCKERHUB_USERNAME }}/tg-curator,enable=${{ env.DOCKERHUB_USERNAME != '' }}
           tags: |
             type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-') }}
             type=raw,value=dev,enable=${{ github.ref == 'refs/heads/DEV' }}
             type=ref,event=tag
 
-      - uses: docker/build-push-action@v7
+      - uses: actions/download-artifact@v8
         with:
-          context: .
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          provenance: false  # 不生成构建证明：否则每个镜像多出两个 unknown/unknown 条目
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          pattern: digest-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/digests
+
+      - name: Publish multi-arch image
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          sources=() tags=()
+          for arch in amd64 arm64; do
+            sources+=("$GHCR_IMAGE@$(cat "$RUNNER_TEMP/digests/$arch")")
+          done
+          while read -r tag; do
+            [ -n "$tag" ] && tags+=(-t "$tag")
+          done <<< "$TAGS"
+          [ "${#tags[@]}" -gt 0 ] || { echo "no tags to publish"; exit 1; }
+          echo "publishing: ${tags[*]}"
+          docker buildx imagetools create "${tags[@]}" "${sources[@]}"
+          docker buildx imagetools inspect "${tags[1]}"

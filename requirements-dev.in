@@ -1,0 +1,7 @@
+# 开发和 CI 用（不装进镜像）：运行依赖加上检查和锁定工具。运行依赖的版本以 requirements.txt 为准，测试和镜像用同一组版本。
+# 本地开发和 CI 只装 requirements-dev.txt（它已包含全部运行依赖）
+-c requirements.txt
+-r requirements.in
+pyflakes==4.1.0
+# 生成锁定文件；CI 用同一版本检查锁定文件是否和 .in 同步（不同版本生成的文件头可能不一样）
+pip-tools==7.7.0

@@ -714,15 +714,20 @@ def unexpected_errors(lines, allowed=()):
     return bad
 
 
-async def main(scenario_fn=None, extra_env=None, allowed_errors=()):
-    scenario_fn = scenario_fn or scenario
+async def start_server(host="127.0.0.1", port=0):
+    """启动模拟服务器，返回 (runner, 实际端口)。tests/mock_bot_api.py（Docker 冒烟测试）也用它。"""
     app = web.Application()
     app.router.add_route("*", "/bot{token}/{method}", handle)
     runner = web.AppRunner(app)
     await runner.setup()
-    site = web.TCPSite(runner, "127.0.0.1", 0)
+    site = web.TCPSite(runner, host, port)
     await site.start()
-    port = site._server.sockets[0].getsockname()[1]
+    return runner, site._server.sockets[0].getsockname()[1]
+
+
+async def main(scenario_fn=None, extra_env=None, allowed_errors=()):
+    scenario_fn = scenario_fn or scenario
+    runner, port = await start_server()
 
     env = {**os.environ, "BOT_TOKEN": f"{BOT_ID}:TEST", "CHANNEL_ID": str(CHANNEL), "REVIEW_CHAT_ID": str(REVIEW),
            "TELEGRAM_API_URL": f"http://127.0.0.1:{port}", "DB_PATH": os.path.join(TMP, "bot.db"), **ISOLATED,

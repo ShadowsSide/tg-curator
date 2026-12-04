@@ -1,0 +1,13 @@
+# zizmor（GitHub Actions 安全检查）的配置，由 workflow-lint.yml 使用；本地运行见那个文件开头
+rules:
+  unpinned-uses:
+    config:
+      policies:
+        # 接受版本标签（@v7）：大部分 Action 只拿只读权限，固定到 SHA 意味着 Dependabot 的每次更新都要人工核对。
+        # 拿着写入或删除权限的第三方 Action 仍然手动固定到提交 SHA（如 ghcr-cleanup.yml）
+        "*": ref-pin
+  # 建议把 uses: ./.github/workflows/test.yml 改成 GitHub 2026-07 新增的 $/... 写法；
+  # actionlint（1.7.12）还不认识这种写法会报错。reusable workflow 的 ./ 写法本来就取同一个提交，不依赖 checkout，
+  # 先关掉，actionlint 支持后再改
+  self-repository:
+    disable: true

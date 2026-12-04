@@ -276,10 +276,17 @@ Telegram 不允许把 GIF 放进相册，每个 GIF 都会单独成为一条投�
 需要 Python 3.14（和镜像、CI 一致）：
 
 ```bash
-python3.14 -m venv .venv && .venv/bin/pip install -r requirements.txt -r requirements-dev.txt
+python3.14 -m venv .venv && .venv/bin/pip install --require-hashes -r requirements-dev.txt
 cp .env.example .env && mkdir -p data
 set -a; source .env; set +a
 DB_PATH=./data/bot.db .venv/bin/python -m bot
+```
+
+依赖写在 `requirements.in`（运行）和 `requirements-dev.in`（开发和 CI）里；`requirements*.txt` 是由它们生成的带哈希的锁定文件，不要手改。改了 `.in` 之后重新生成（CI 会检查两者是否同步）：
+
+```bash
+.venv/bin/pip-compile -q --generate-hashes --strip-extras --allow-unsafe -o requirements.txt requirements.in
+.venv/bin/pip-compile -q --generate-hashes --strip-extras --allow-unsafe -o requirements-dev.txt requirements-dev.in
 ```
 
 测试不需要 token，也不需要联网。`tests/test_*.py` 是单元测试；`tests/live_*.py` 是端到端测试，会启动模拟的 Bot API 服务器并运行真实的机器人进程。每个文件都能单独运行，开头写了它测什么。运行全部测试和静态检查（端到端测试并行运行，并行数默认是 CPU 核数，可以用 `-j` 指定；8 路约 2.5 分钟）：

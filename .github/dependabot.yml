@@ -1,28 +1,63 @@
-# Dependabot：每周检查依赖更新并自动提 PR
-# PR 都提到 DEV（target-branch），和其他改动一样走 DEV → main；直接提到 main 会一直等不到必需的检查 “test / test”
+# Dependabot 版本更新：pip、docker 每周一 09:00（Asia/Shanghai）检查，github-actions 每月一次。
+# PR 都提到 DEV（target-branch），和其他改动一样走 DEV → main；直接提到 main 会一直等不到必需的检查 “test / test”。
+# 只在默认分支 main 上的这份文件生效。没有开启 Dependabot 安全更新，有漏洞时靠仓库的漏洞告警。
+# cooldown：新版本发布 7 天后才提 PR，避开刚发布就撤回或被投毒的版本
 version: 2
+
 updates:
+  # requirements*.txt 由 pip-compile 从 requirements*.in 生成，Dependabot 会按文件头的命令重新生成（含哈希）
   - package-ecosystem: pip
     directory: /
     target-branch: DEV
     schedule:
       interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Shanghai
     open-pull-requests-limit: 5
+    cooldown:
+      default-days: 7
+    # 默认只更新 .in 里的直接依赖；锁定文件里的间接依赖（aiohttp、yarl 等）也要更新
+    allow:
+      - dependency-type: all
+    commit-message:
+      prefix: "build(deps)"
+      prefix-development: "build(deps-dev)"
     groups:
-      python-deps:
-        patterns: ["*"]
+      # 小版本和补丁合成一个 PR；大版本单独开 PR，便于逐个评估（aiogram 升级前要对照 Bot API 的变化）
+      python-minor-patch:
+        update-types: [minor, patch]
 
+  # 基础镜像：只更新 3.14 的补丁版本和摘要。升级到 3.15 需同时用新版本重新生成锁定文件、改 CI，手动进行
   - package-ecosystem: docker
     directory: /
     target-branch: DEV
     schedule:
       interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Shanghai
+    open-pull-requests-limit: 5
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "build(docker)"
+    ignore:
+      - dependency-name: python
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
   - package-ecosystem: github-actions
     directory: /
     target-branch: DEV
     schedule:
-      interval: weekly
+      interval: monthly
+      time: "09:00"
+      timezone: Asia/Shanghai
+    open-pull-requests-limit: 5
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "ci(deps)"
     groups:
       actions:
         patterns: ["*"]

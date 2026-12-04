@@ -265,6 +265,16 @@ async def test_concurrent_ack_replaces_delete_each_old_set_once(db):
     gone = [3] if kept == [1, 2] else [1, 2]
     assert sorted(core.bot.deleted) == sorted([900, *gone]), (kept, core.bot.deleted)
 
+@with_db
+async def test_submit_after_ban_is_refused(db):
+    """封禁时作废了 TA 的草稿，但封禁前一刻才建好的草稿漏掉了：提交时被拦下，草稿作废，不发到审核群。"""
+    await db.ban(42, None, "Admin")
+    sid = await db.create_draft(42, TEXT)  # 封禁那一刻还没建好，作废草稿时没算上它
+    core = real_core(db)
+    got = await core.submit(sid, 42, anonymous=False)
+    assert got is not None and got.key == "banned", got
+    assert (await db.get(sid)).status == "cancelled"
+
 if __name__ == "__main__":
     tests = [v for k, v in dict(globals()).items() if k.startswith("test_")]
     for fn in tests:

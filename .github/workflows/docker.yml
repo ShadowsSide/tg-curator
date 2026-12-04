@@ -75,8 +75,9 @@ jobs:
     permissions:
       contents: read
 
-  # 每个架构在自己的原生 runner 上构建（不用 QEMU 模拟，arm64 快很多），按摘要推送到 GHCR、不打标签；
-  # 两个都成功后由 publish 合并成多架构镜像并打标签。公开仓库用 GitHub 托管的 runner，不用自托管
+  # 每个架构在自己的原生 runner 上构建（不用 QEMU 模拟，arm64 快很多），先在本机跑冒烟测试，
+  # 通过了才按摘要推送到 GHCR、不打标签；两个都成功后由 publish 合并成多架构镜像并打标签。
+  # 公开仓库用 GitHub 托管的 runner，不用自托管
   build:
     needs: [changes, test]
     # 只有 DEV 和 v* 标签出镜像。在别的分支（比如 main）上手动运行只跑测试：那里一个标签都不会有，推送会失败
@@ -99,6 +100,12 @@ jobs:
           - arch: arm64
             runner: ubuntu-24.04-arm
             uname: aarch64
+    env:
+      # 冒烟测试：用 docker-compose.yml 加上 tests/docker-compose.smoke.yml（模拟 Bot API），运行刚构建的镜像
+      COMPOSE_FILE: docker-compose.yml:tests/docker-compose.smoke.yml
+      COMPOSE_PROJECT_NAME: tg-curator-smoke-${{ matrix.arch }}
+      SMOKE_IMAGE: tg-curator-smoke:${{ matrix.arch }}
+      SMOKE_TOKEN: "1:ci-dummy-token-must-not-be-logged"
     steps:
       - name: Runner is native ${{ matrix.uname }}
         env:
@@ -107,9 +114,9 @@ jobs:
           echo "runner machine: $(uname -m)"
           [ "$(uname -m)" = "$WANT" ]
 
-      # 镜像名必须是小写，仓库所有者名里有大写字母
+      # 镜像名必须是小写，仓库所有者名里有大写字母（不叫 IMAGE：docker-compose.yml 用这个变量选镜像，冒烟测试会去拉它）
       - name: Image name
-        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/tg-curator" >> "$GITHUB_ENV"
+        run: echo "GHCR_IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/tg-curator" >> "$GITHUB_ENV"
 
       - uses: actions/checkout@v7
         with:
@@ -128,18 +135,115 @@ jobs:
       - id: meta
         uses: docker/metadata-action@v6
         with:
-          images: ${{ env.IMAGE }}
+          images: ${{ env.GHCR_IMAGE }}
           tags: |
             type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-') }}
             type=raw,value=dev,enable=${{ github.ref == 'refs/heads/DEV' }}
             type=ref,event=tag
+
+      # 先构建到本机（load）跑冒烟测试；下面推送时同一个 builder 刚构建过，全部命中缓存，不会重新构建
+      - name: Build image for smoke test
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/${{ matrix.arch }}
+          load: true
+          tags: ${{ env.SMOKE_IMAGE }}
+          labels: ${{ steps.meta.outputs.labels }}
+          provenance: false
+          sbom: false
+          cache-from: ${{ !startsWith(github.ref, 'refs/tags/') && format('type=gha,scope={0}', matrix.arch) || '' }}
+          cache-to: ${{ !startsWith(github.ref, 'refs/tags/') && format('type=gha,mode=max,scope={0}', matrix.arch) || '' }}
+
+      - name: "Smoke: image architecture is ${{ matrix.arch }}"
+        env:
+          WANT: ${{ matrix.arch }}
+        run: |
+          arch=$(docker image inspect -f '{{.Architecture}}' "$SMOKE_IMAGE")
+          echo "image architecture: ${arch}"
+          [ "$arch" = "$WANT" ]
+
+      - name: "Smoke: start bot against the mock Bot API"
+        run: |
+          {
+            echo "BOT_TOKEN=$SMOKE_TOKEN"
+            echo "REVIEW_CHAT_ID=-1001"
+            echo "CHANNEL_ID=-1002"
+            echo "TELEGRAM_API_URL=http://telegram:8081"
+          } > .env
+          docker compose config --quiet
+          docker compose up -d --no-build
+          for _ in $(seq 60); do
+            if docker compose logs bot | grep -q "Run polling for bot @test_bot"; then
+              docker compose logs bot; exit 0
+            fi
+            sleep 1
+          done
+          echo "bot did not start within 60s"; docker compose logs; exit 1
+
+      - name: "Smoke: native arch, Python version, non-root, writable data"
+        env:
+          WANT_MACHINE: ${{ matrix.uname }}
+        run: |
+          machine=$(docker compose exec -T bot uname -m)
+          echo "machine: $machine"; [ "$machine" = "$WANT_MACHINE" ]
+          want=$(sed -nE 's/^FROM python:([0-9]+\.[0-9]+\.[0-9]+)-.*/\1/p' Dockerfile)
+          got=$(docker compose exec -T bot python -c "import platform; print(platform.python_version())")
+          echo "python: $got (Dockerfile: $want)"; [ -n "$want" ] && [ "$got" = "$want" ]
+          uid=$(docker compose exec -T bot id -u)
+          echo "uid: $uid"; [ "$uid" != 0 ]
+          docker compose exec -T bot sh -c 'test -s /app/data/bot.db && touch /app/data/.write-test && rm /app/data/.write-test'
+
+      - name: "Smoke: HEALTHCHECK is configured and turns healthy"
+        run: |
+          docker image inspect -f '{{json .Config.Healthcheck}}' "$SMOKE_IMAGE" | tee /dev/stderr | grep -q 'bot.health'
+          docker compose exec -T bot python -m bot.health
+          # Docker 自己按 HEALTHCHECK 检查（start-period 30 秒、每 30 秒一次）：等它报 healthy
+          cid=$(docker compose ps -q bot)
+          for _ in $(seq 90); do
+            status=$(docker inspect -f '{{.State.Health.Status}}' "$cid")
+            [ "$status" = healthy ] && { echo "health: $status"; exit 0; }
+            sleep 1
+          done
+          echo "health: $status"; docker inspect -f '{{json .State.Health}}' "$cid"; exit 1
+
+      - name: "Smoke: docker compose stop exits quickly with code 0"
+        run: |
+          cid=$(docker compose ps -q bot)
+          start=$(date +%s)
+          docker compose stop bot
+          elapsed=$(( $(date +%s) - start ))
+          code=$(docker inspect -f '{{.State.ExitCode}}' "$cid")
+          echo "stopped in ${elapsed}s, exit code ${code}"
+          docker compose logs bot | tail -n 5
+          docker compose logs bot | grep -q "Received SIGTERM signal"
+          docker compose logs bot | grep -q "Polling stopped"
+          [ "$code" = 0 ] && [ "$elapsed" -lt 15 ]
+
+      - name: "Smoke: bot token never appears in logs"
+        run: |
+          token_secret=${SMOKE_TOKEN#*:}
+          if docker compose logs | grep -n -F "$token_secret"; then
+            echo "bot token leaked into logs"; exit 1
+          fi
+          echo "token not found in logs"
+
+      - name: "Smoke: dump logs on failure"
+        if: failure()
+        run: docker compose logs || true
+
+      - name: "Smoke: clean up"
+        if: always()
+        run: |
+          docker compose down -v --remove-orphans || true
+          rm -f .env
 
       - id: push
         uses: docker/build-push-action@v7
         with:
           context: .
           platforms: linux/${{ matrix.arch }}
-          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+          outputs: type=image,name=${{ env.GHCR_IMAGE }},push-by-digest=true,name-canonical=true,push=true
           labels: ${{ steps.meta.outputs.labels }}
           provenance: false  # 不生成构建证明：否则每个镜像多出 unknown/unknown 条目
           sbom: false
@@ -173,7 +277,7 @@ jobs:
       packages: write  # 推送多架构清单（不 checkout，用不到 contents）
     steps:
       - name: Image name
-        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/tg-curator" >> "$GITHUB_ENV"
+        run: echo "GHCR_IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/tg-curator" >> "$GITHUB_ENV"
 
       - uses: docker/setup-buildx-action@v4
 
@@ -196,7 +300,7 @@ jobs:
         uses: docker/metadata-action@v6
         with:
           images: |
-            ${{ env.IMAGE }}
+            ${{ env.GHCR_IMAGE }}
             name=docker.io/${{ env.DOCKERHUB_USERNAME }}/tg-curator,enable=${{ env.DOCKERHUB_USERNAME != '' }}
           tags: |
             type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-') }}
@@ -215,7 +319,7 @@ jobs:
         run: |
           sources=() tags=()
           for arch in amd64 arm64; do
-            sources+=("$IMAGE@$(cat "$RUNNER_TEMP/digests/$arch")")
+            sources+=("$GHCR_IMAGE@$(cat "$RUNNER_TEMP/digests/$arch")")
           done
           while read -r tag; do
             [ -n "$tag" ] && tags+=(-t "$tag")

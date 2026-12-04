@@ -1,4 +1,4 @@
-# 推送到 DEV 或打 v* 标签时先跑完整测试（test.yml），通过后构建 amd64 + arm64 镜像并发布：
+# 推送到 DEV 或打 v* 标签时先跑完整测试（test.yml），通过后在原生 runner 上分别构建 amd64、arm64 镜像，合并成多架构镜像发布：
 #   - 标签：DEV → dev（合并前在服务器上试新功能）；v* 标签 → 同名，正式版（不带 -，如 v1.2.0）同时更新 latest。
 #     main 推送不触发：main 只通过 DEV → main 的 PR 更新，合并结果和测过的 DEV 是同一份代码，合并后 DEV 又会快进到 main，
 #     再跑一遍是重复的；:dev 就是 main 的代码。不打 sha-xxxxxxx：回滚用版本号
@@ -75,21 +75,105 @@ jobs:
     permissions:
       contents: read
 
+  # 每个架构在自己的原生 runner 上构建（不用 QEMU 模拟，arm64 快很多），按摘要推送到 GHCR、不打标签；
+  # 两个都成功后由 publish 合并成多架构镜像并打标签。公开仓库用 GitHub 托管的 runner，不用自托管
   build:
     needs: [changes, test]
     # 只有 DEV 和 v* 标签出镜像。在别的分支（比如 main）上手动运行只跑测试：那里一个标签都不会有，推送会失败
     if: >-
       needs.changes.outputs.build == 'true'
       && (github.ref == 'refs/heads/DEV' || startsWith(github.ref, 'refs/tags/v'))
-    runs-on: ubuntu-latest
+    name: build (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
     permissions:
       contents: read
-      packages: write  # 推送到 GHCR
+      packages: write  # 按摘要推送到 GHCR
+    strategy:
+      fail-fast: true  # 一个架构失败就不发布，另一个不用再等
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+            uname: x86_64
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            uname: aarch64
     steps:
+      - name: Runner is native ${{ matrix.uname }}
+        env:
+          WANT: ${{ matrix.uname }}
+        run: |
+          echo "runner machine: $(uname -m)"
+          [ "$(uname -m)" = "$WANT" ]
+
+      # 镜像名必须是小写，仓库所有者名里有大写字母
+      - name: Image name
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/tg-curator" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Login to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # 只用来生成镜像的 OCI 标签（来源、提交、版本号）；镜像标签在 publish 里打。
+      # tags 和 publish 写得一样：版本号标签（org.opencontainers.image.version）取第一个标签，和以前一样是 dev / vX.Y.Z
+      - id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-') }}
+            type=raw,value=dev,enable=${{ github.ref == 'refs/heads/DEV' }}
+            type=ref,event=tag
+
+      - id: push
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/${{ matrix.arch }}
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+          labels: ${{ steps.meta.outputs.labels }}
+          provenance: false  # 不生成构建证明：否则每个镜像多出 unknown/unknown 条目
+          sbom: false
+          cache-from: type=gha,scope=${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.arch }}
+
+      - name: Save digest
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          mkdir -p "$RUNNER_TEMP/digests"
+          echo "$DIGEST" > "$RUNNER_TEMP/digests/$ARCH"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: digest-${{ matrix.arch }}
+          path: ${{ runner.temp }}/digests/${{ matrix.arch }}
+          if-no-files-found: error
+          retention-days: 1
+
+  # 把两个架构的镜像合并成多架构镜像并打标签（Docker Hub 启用时从 GHCR 复制过去，标签相同）：
+  #   DEV → dev；v* 标签 → 同名，正式版（不带 -）同时 latest，预发布（v1.3.0-rc1）不动 latest
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      packages: write  # 推送多架构清单（不 checkout，用不到 contents）
+    steps:
+      - name: Image name
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/tg-curator" >> "$GITHUB_ENV"
+
       - uses: docker/setup-buildx-action@v4
 
       - name: Login to GHCR
@@ -111,20 +195,31 @@ jobs:
         uses: docker/metadata-action@v6
         with:
           images: |
-            ghcr.io/${{ github.repository_owner }}/tg-curator
+            ${{ env.IMAGE }}
             name=docker.io/${{ env.DOCKERHUB_USERNAME }}/tg-curator,enable=${{ env.DOCKERHUB_USERNAME != '' }}
           tags: |
             type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-') }}
             type=raw,value=dev,enable=${{ github.ref == 'refs/heads/DEV' }}
             type=ref,event=tag
 
-      - uses: docker/build-push-action@v7
+      - uses: actions/download-artifact@v8
         with:
-          context: .
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          provenance: false  # 不生成构建证明：否则每个镜像多出两个 unknown/unknown 条目
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          pattern: digest-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/digests
+
+      - name: Publish multi-arch image
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          sources=() tags=()
+          for arch in amd64 arm64; do
+            sources+=("$IMAGE@$(cat "$RUNNER_TEMP/digests/$arch")")
+          done
+          while read -r tag; do
+            [ -n "$tag" ] && tags+=(-t "$tag")
+          done <<< "$TAGS"
+          [ "${#tags[@]}" -gt 0 ] || { echo "no tags to publish"; exit 1; }
+          echo "publishing: ${tags[*]}"
+          docker buildx imagetools create "${tags[@]}" "${sources[@]}"
+          docker buildx imagetools inspect "${tags[1]}"

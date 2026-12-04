@@ -42,6 +42,20 @@ async def scenario():
     check("forwarded widget → told it's unsupported",
           await wait_for(lambda e: is_send(e, "sendMessage", USER, UNSUPPORTED), since=n))
 
+    # 抽奖、抽奖结果、账单只能转发进来：也是内容，要回复“不支持”
+    channel = {"id": -100500, "type": "channel", "title": "Giveaway channel"}
+    forwarded = {
+        "giveaway": {"chats": [channel], "winners_selection_date": lt.now() + 86400, "winner_count": 3},
+        "giveaway_winners": {"chat": channel, "giveaway_message_id": 7, "winners_selection_date": lt.now(),
+                             "winner_count": 1, "winners": [{"id": 777, "is_bot": False, "first_name": "W"}]},
+        "invoice": {"title": "T", "description": "D", "start_parameter": "s", "currency": "XTR", "total_amount": 5},
+    }
+    for kind, body in forwarded.items():
+        n = len(log)
+        lt.pm(**{kind: body})
+        check(f"forwarded {kind} → told it's unsupported",
+              await wait_for(lambda e: is_send(e, "sendMessage", USER, UNSUPPORTED), since=n))
+
 
 if __name__ == "__main__":
     asyncio.run(lt.main(scenario, {"REMINDER_INTERVAL_MINUTES": "0"}))

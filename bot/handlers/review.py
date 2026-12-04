@@ -100,7 +100,8 @@ def _clean_reason(text: str) -> str | None:
 
 def _split_user(args: str) -> tuple[int | None, str | None]:
     """'/ban 123456 理由'：开头是用户 ID 时返回 (用户ID, 理由)，否则 (None, None)。"""
-    head, _, rest = args.strip().partition(" ")
+    # 按任意空白分开：ID 后面换行、全角空格再写理由也认
+    head, rest = (args.split(None, 1) + ["", ""])[:2]
     user_id = _parse_user_id(head)
     return (user_id, _clean_reason(rest)) if user_id is not None else (None, None)
 

@@ -30,7 +30,10 @@ jobs:
           cache-dependency-path: requirements*.txt
 
       # requirements-dev.txt 已包含全部运行依赖（版本和镜像一致），都带哈希
-      - run: pip install --only-binary=:all: --require-hashes -r requirements-dev.txt
+      # （用 | 写成多行：“:all: ”里的冒号加空格在 YAML 的单行写法里会被当成键值分隔）
+      - name: Install dependencies
+        run: |
+          pip install --only-binary=:all: --require-hashes -r requirements-dev.txt
 
       # 改了 requirements*.in 却没重新生成锁定文件时失败（pip-tools 版本固定在 requirements-dev.in）
       - name: Lock files up to date

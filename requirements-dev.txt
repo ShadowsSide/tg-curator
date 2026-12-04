@@ -545,6 +545,19 @@ pip-tools==7.7.0 \
     --hash=sha256:210a8939ee5ad30734731a804a57dae35ba1fe0541175a289798e95948c624b9 \
     --hash=sha256:4cee2e99ae34b37f81ae4b0947911ad462e41f07fc164e084b8f83af3f1efdad
     # via -r requirements-dev.in
+prek==0.6.0 \
+    --hash=sha256:1f7b5acc4178bc7b1c2dbade630700dad1fc991adbf442ba647a9be4811848d7 \
+    --hash=sha256:2317331597a7de56fb9ed558dcd29cf013f8b71c2260154256c6a4296c5171fa \
+    --hash=sha256:246a582b750d3fd0a7137e28c362585f70940cdcf120b5883186f454090a04cb \
+    --hash=sha256:376ea7edaa615ffd2793028dee2fa61e780e58779e332552694c145b8d5f4839 \
+    --hash=sha256:71c2891a16b5d775c6e0a6e7f13b7b2508e1e1ea1e22f5a06edbcd3a52b0dae4 \
+    --hash=sha256:77d5dd9714ce417d8ac0cb114fa61b3710f14697ac10a49dfdd01024cf417ae1 \
+    --hash=sha256:98a2bd9621ec15ce5229ae8cfcae600ce24a8a0b85267f8241f090ce54c55494 \
+    --hash=sha256:9c9aebbcae8255634bd3b1089741fc373c7f2c0830615877c3b477a971d5dbd8 \
+    --hash=sha256:c04eed68ac48cb8456890adb5e647a86ef36124ed8fd924a2904206cfbee0649 \
+    --hash=sha256:c9d513f02c4a16000f13fbf9a1277dd9849498bd3955413392a1987b7fc70633 \
+    --hash=sha256:f521f6394d0230ebda0ccb38c5b0aeddce343b6ada376ac3475c32eefc4c4b33
+    # via -r requirements-dev.in
 propcache==0.5.4 \
     --hash=sha256:004e685b315646c410771836e72a44f143bbe624f29653a42687815069a303d5 \
     --hash=sha256:02c0a34f16889cf800f10f0247a564d8ce6eeab6ffcd7c87198f769067eb8432 \
@@ -1021,6 +1034,20 @@ yarl==1.25.1 \
     # via
     #   -c requirements.txt
     #   aiohttp
+zizmor==1.33.1 \
+    --hash=sha256:05d49c0ba1ba20531b1abe24d839dac3a6d5600d81944547015195d7cfccf336 \
+    --hash=sha256:0927b0f2f86d67a98444ae7fe2529963e29ffc3acff73e588f479f33361c926c \
+    --hash=sha256:17d3f0f563943493711cd94312ac5ba9ade0bd97d21a91c5d3a617a43cae5c78 \
+    --hash=sha256:1ebbb1111f5d98e6d0a3643afed1d808f880c7b7cbe671b0d08f37a26f0b7b0b \
+    --hash=sha256:3ed1dba4e9bbe590515a35359abbbe926c9cbd5f5fe52eb2f7e791250bdc536f \
+    --hash=sha256:49eb92a95347e7da58c3123e4d5b297dbb6fe8ecc328e9db68df14c08e25e151 \
+    --hash=sha256:807b7f8b86fe23ad6431f1663c37f707467f3996887c6cf91dfc378621a89fa0 \
+    --hash=sha256:9ad301363e4f7df39d6924ed5b3aabf09958817ef891c740c26680b5f9656851 \
+    --hash=sha256:d4ec8974b3cbd6e997ceac7cd788b0d49392d1683bb509cd4a897fcccf79c71a \
+    --hash=sha256:e31d5e0950fbbabd7b499a63950f10565c30c50ca8a1937a1121f547e2ce3c94 \
+    --hash=sha256:eaaeb5c4c4947fe4a29d69e90f45cd31bd68a7cb99f3171e4d32199761cb8aba \
+    --hash=sha256:f4458e4d845075a2238aee01874d1fbab4e4ba3983d844415dcb4f7bcd61ee08
+    # via -r requirements-dev.in
 
 # The following packages are considered to be unsafe in a requirements file:
 pip==26.3 \

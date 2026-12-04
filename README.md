@@ -296,6 +296,15 @@ DB_PATH=./data/bot.db .venv/bin/python -m bot
 .venv/bin/python -m pyflakes bot tests
 ```
 
+提交前检查用 [prek](https://github.com/j178/prek)（配置在 [.pre-commit-config.yaml](.pre-commit-config.yaml)，和 pre-commit 格式相同），`git commit` 时自动跑几秒内能完成的检查：YAML 语法、合并冲突标记、compileall、pyflakes；改了 `requirements*` 时检查锁定文件是否和 `.in` 同步（需要联网）；改了 `.github/` 时跑 zizmor 和 actionlint。完整测试不在里面，推送前手动跑。装好开发依赖后安装一次 hook：
+
+```bash
+.venv/bin/prek install
+.venv/bin/prek run --all-files   # 手动检查全部文件
+```
+
+actionlint 不在锁定文件里，本机用 `brew install actionlint shellcheck` 安装；没装时这一项会跳过，CI 照样检查。
+
 GitHub Actions 在推送到 `DEV`、打标签和其他分支发来的 PR 上运行同样的检查，通过后才构建镜像（`DEV` 发来的 PR 直接用推送时的结果，`main` 只通过这种 PR 更新，不再重跑）。
 
 <details>

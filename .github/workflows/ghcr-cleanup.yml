@@ -15,12 +15,13 @@ on:
         type: boolean
         default: true
 
-permissions:
-  packages: write
+permissions: {}
 
 jobs:
   cleanup:
     runs-on: ubuntu-latest
+    permissions:
+      packages: write  # 删除镜像版本
     steps:
       # 第三方 action 拿着删除权限：固定到具体提交，标签以后被改指也不会影响这里
       - uses: dataaxiom/ghcr-cleanup-action@ac45a8c04b1eb4b27974ca79a0a74f344c93664b  # v1.3.0

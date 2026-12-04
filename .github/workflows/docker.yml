@@ -18,16 +18,19 @@ concurrency:
   group: docker-${{ github.ref }}
   cancel-in-progress: true
 
-permissions:
-  contents: read
-  packages: write
+# 默认不给任何权限，每个任务写明自己需要的
+permissions: {}
 
 env:
   DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
 
 jobs:
-  # 合并 PR 后 DEV 快进到 main 的合并提交：代码和上一次推送到 DEV 的完全一样，那次已经测过并出了 :dev，
-  # 这次不再测试、不再构建（:dev 保持不变）。只在上一次推送的运行成功时才跳过，被取消或失败的照常跑
+  # 推送到 DEV 时和上一次推送比较（只在上一次推送的运行成功时才跳过，被取消或失败的照常跑）：
+  #   - 没有改动（合并 PR 后 DEV 快进到 main 的合并提交，代码和那次完全一样，那次已经测过并出了 :dev）：
+  #     不测试、不构建（:dev 保持不变）
+  #   - 只改了 .md：照常测试，不构建（镜像里没有 .md 文件，:dev 保持不变）
+  # 只改文档也要测试：跳过的测试任务在提交上显示为 “test”，没有必需的检查 “test / test”，
+  # DEV → main 的 PR 会一直等待。所以也不用触发条件里的 paths-ignore（整个运行都不会出现，同样没有这个检查）
   changes:
     runs-on: ubuntu-latest
     permissions:
@@ -35,25 +38,34 @@ jobs:
       actions: read  # 查上一次推送的运行结果
     outputs:
       run: ${{ steps.check.outputs.run }}
+      build: ${{ steps.check.outputs.build }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          persist-credentials: false  # 不把 token 留在 .git/config 里（这里只读本地历史）
       - id: check
         env:
           GH_TOKEN: ${{ github.token }}
           BEFORE: ${{ github.event.before }}
         run: |
-          run=true
+          run=true build=true
           if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/DEV ] \
-             && git cat-file -e "$BEFORE^{commit}" 2>/dev/null && git diff --quiet "$BEFORE" HEAD; then
+             && git cat-file -e "$BEFORE^{commit}" 2>/dev/null \
+             && ! git diff --name-only "$BEFORE" HEAD | grep -qv '\.md$'; then
             ok=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/docker.yml/runs?branch=DEV&head_sha=$BEFORE&status=success" --jq .total_count) || ok=0  # 查询失败就照常跑
             if [ "$ok" -gt 0 ]; then
-              run=false
-              echo "::notice::代码和上一次推送（${BEFORE:0:7}）相同，那次已通过测试并构建，跳过"
+              build=false
+              if git diff --quiet "$BEFORE" HEAD; then
+                run=false
+                echo "::notice::代码和上一次推送（${BEFORE:0:7}）相同，那次已通过测试并构建，跳过"
+              else
+                echo "::notice::和上一次推送（${BEFORE:0:7}）相比只改了 .md：照常测试，不重新构建镜像"
+              fi
             fi
           fi
           echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "build=$build" >> "$GITHUB_OUTPUT"
 
   # 测试没通过就不发布：部署默认拉取 latest（最新的正式版），有问题的版本会直接到用户的服务器上
   test:
@@ -64,12 +76,19 @@ jobs:
       contents: read
 
   build:
-    needs: test
+    needs: [changes, test]
     # 只有 DEV 和 v* 标签出镜像。在别的分支（比如 main）上手动运行只跑测试：那里一个标签都不会有，推送会失败
-    if: github.ref == 'refs/heads/DEV' || startsWith(github.ref, 'refs/tags/v')
+    if: >-
+      needs.changes.outputs.build == 'true'
+      && (github.ref == 'refs/heads/DEV' || startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write  # 推送到 GHCR
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: docker/setup-qemu-action@v4
       - uses: docker/setup-buildx-action@v4
 

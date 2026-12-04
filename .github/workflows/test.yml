@@ -4,12 +4,14 @@
 name: test
 
 on:
+  # 只检查提到 main / DEV 的 PR（别的分支之间互相合并不用跑）
   pull_request:
+    branches: [main, DEV]
   workflow_call:
   workflow_dispatch:
 
-permissions:
-  contents: read
+# 默认不给任何权限，每个任务写明自己需要的
+permissions: {}
 
 jobs:
   test:
@@ -20,9 +22,13 @@ jobs:
       || github.head_ref != 'DEV'
       || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     timeout-minutes: 25  # 全部测试约 4 分钟，并且随功能增加；留足余量，免得超时被当成测试失败
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false  # 不把 token 留在 .git/config 里，后面的步骤（包括 PR 里的代码）拿不到
       - uses: actions/setup-python@v7
         with:
           python-version: "3.14"  # 和 Dockerfile 的基础镜像一致（镜像固定了补丁版本，这里用 3.14 的最新补丁版本）

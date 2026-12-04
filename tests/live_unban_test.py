@@ -103,6 +103,11 @@ async def scenario():
     check("card Ban → confirm panel", panel and buttons(panel) == {
         "🚫 确认封禁（同时拒绝其所有未处理来稿）": f"au:ban_ok:{USER}", "« 返回": f"au:back:{USER}"},
         panel and buttons(panel))
+    # 8b. 连点两下：第二下确认面板没变（Telegram 报 not modified），不弹“出错了”，仍然提示确认
+    n, answered = await lt.press(f"au:ban:{USER}", REVIEW, ADMIN, message_id=card_id)
+    dup = await wait_for(lambda e: e["method"] == "editMessageReplyMarkup" and e.get("error"), since=n)
+    check("card Ban double tap → 'not modified' swallowed, confirm toast still shown",
+          dup and answered and "确认" in answered["params"].get("text", ""), answered and answered["params"])
     n = len(log); lt.cb(f"au:back:{USER}", REVIEW, ADMIN, message_id=card_id)
     back = await ctrl_edit(card_id, n)
     check("card Back → card again, still 🚫 Ban", back and buttons(back) == {"🚫 封禁": f"au:ban:{USER}"},

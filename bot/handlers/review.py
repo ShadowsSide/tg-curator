@@ -280,7 +280,11 @@ def build_router(settings: Settings) -> Router:
         elif action == "purge" and not banned:  # 删除只对被封禁的人；已经被解封了，按钮是旧的
             toast, alert = t(lang, "toast_not_banned"), True
         elif a in ("ban", "unban", "purge"):
-            await cq.message.edit_reply_markup(reply_markup=user_confirm_kb(uid, a, lang))
+            try:
+                await cq.message.edit_reply_markup(reply_markup=user_confirm_kb(uid, a, lang))
+            except TelegramBadRequest as e:
+                if "not modified" not in str(e):  # 连点两下：确认按钮已经显示出来了
+                    raise
             await answer(t(lang, _confirm_toast(a)))
             return
         elif a == "ban_ok":  # 上面已经查过是否已被封禁；先回应再封禁（同控制按钮消息上的封禁），卡片会显示结果

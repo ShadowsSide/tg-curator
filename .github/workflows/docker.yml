@@ -143,8 +143,9 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           provenance: false  # 不生成构建证明：否则每个镜像多出 unknown/unknown 条目
           sbom: false
-          cache-from: type=gha,scope=${{ matrix.arch }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.arch }}
+          # 只有 DEV 用 gha 缓存：v* 标签（正式版）从头构建，不读也不写缓存，不受任何缓存内容影响
+          cache-from: ${{ !startsWith(github.ref, 'refs/tags/') && format('type=gha,scope={0}', matrix.arch) || '' }}
+          cache-to: ${{ !startsWith(github.ref, 'refs/tags/') && format('type=gha,mode=max,scope={0}', matrix.arch) || '' }}
 
       - name: Save digest
         env:

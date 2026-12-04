@@ -32,8 +32,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.14"  # 和 Dockerfile 的基础镜像一致（镜像固定了补丁版本，这里用 3.14 的最新补丁版本）
-          cache: pip
-          cache-dependency-path: requirements*.txt
+          # 不用 cache: pip：这个文件也由发布镜像的 docker.yml 调用，不读可能被别的运行写入的缓存（zizmor 的缓存投毒检查）
 
       # requirements-dev.txt 已包含全部运行依赖（版本和镜像一致），都带哈希
       # （用 | 写成多行：“:all: ”里的冒号加空格在 YAML 的单行写法里会被当成键值分隔）

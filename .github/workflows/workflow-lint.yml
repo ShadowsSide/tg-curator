@@ -1,8 +1,9 @@
 # 改了 .github/ 下的文件时检查 workflow：
 #   - zizmor：安全问题（权限过大、模板注入、凭据留在磁盘上、危险的触发事件等），配置见 .github/zizmor.yml
-#   - actionlint：语法和表达式错误、shell 脚本问题
-# 本地运行（项目根目录下，临时 venv 即可）：
-#   pip install zizmor actionlint-py && zizmor --config .github/zizmor.yml .github/workflows && actionlint
+#   - actionlint：语法和表达式错误、shell 脚本问题（官方镜像自带 shellcheck）
+# 本地运行（项目根目录下）：
+#   zizmor：临时 venv 里 pip install zizmor，再 zizmor --config .github/zizmor.yml .github/workflows
+#   actionlint：docker run --rm -v "$PWD:/repo:ro" -w /repo <下面的 ACTIONLINT_IMAGE>
 name: workflow-lint
 
 on:
@@ -19,6 +20,10 @@ permissions: {}
 concurrency:
   group: workflow-lint-${{ github.ref }}
   cancel-in-progress: true
+
+env:
+  # 官方镜像，按摘要固定；Dependabot 不会更新这里，升级时手动改标签和摘要
+  ACTIONLINT_IMAGE: rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
 
 jobs:
   lint:
@@ -40,6 +45,5 @@ jobs:
           annotations: true  # 默认关闭；只设 advanced-security: false 不会有注释
           advanced-security: false
 
-      # pipx 在 GitHub 托管的 ubuntu runner 上已预装
       - name: actionlint
-        run: pipx run --spec actionlint-py actionlint -color
+        run: docker run --rm -v "$PWD:/repo:ro" -w /repo "$ACTIONLINT_IMAGE" -color

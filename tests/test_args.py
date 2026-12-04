@@ -29,6 +29,11 @@ def test_user_id():
 def test_split_user():
     assert _split_user("123 发广告") == (123, "发广告")
     assert _split_user("123") == (123, None)
+    # ID 和理由之间是换行、全角空格、制表符、多个空格，也要认出来
+    for sep in ("\n", "\u3000", "\t", "  ", " \n "):
+        assert _split_user(f"123{sep}发广告") == (123, "发广告"), repr(sep)
+    assert _split_user("") == (None, None)
+    assert _split_user("   ") == (None, None)
     for bad in (b for b in BAD if " " not in b):  # "12 34 理由" 就是用户 12、理由“34 理由”
         assert _split_user(f"{bad} 理由") == (None, None), bad
 

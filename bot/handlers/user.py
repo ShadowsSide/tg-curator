@@ -22,7 +22,8 @@ USER_CONTENT = frozenset({
     ContentType.AUDIO, ContentType.VOICE, ContentType.VIDEO_NOTE, ContentType.STICKER, ContentType.LIVE_PHOTO,
     ContentType.PAID_MEDIA, ContentType.STORY, ContentType.CHECKLIST, ContentType.CONTACT, ContentType.DICE,
     ContentType.GAME, ContentType.POLL, ContentType.VENUE, ContentType.LOCATION, ContentType.RICH_MESSAGE,
-    ContentType.WIDGET, ContentType.UNKNOWN,
+    ContentType.WIDGET, ContentType.GIVEAWAY, ContentType.GIVEAWAY_WINNERS, ContentType.INVOICE,  # 后三种只能转发进来
+    ContentType.UNKNOWN,
 })
 
 

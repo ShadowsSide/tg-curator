@@ -100,7 +100,8 @@ def _clean_reason(text: str) -> str | None:
 
 def _split_user(args: str) -> tuple[int | None, str | None]:
     """'/ban 123456 理由'：开头是用户 ID 时返回 (用户ID, 理由)，否则 (None, None)。"""
-    head, _, rest = args.strip().partition(" ")
+    # 按任意空白分开：ID 后面换行、全角空格再写理由也认
+    head, rest = (args.split(None, 1) + ["", ""])[:2]
     user_id = _parse_user_id(head)
     return (user_id, _clean_reason(rest)) if user_id is not None else (None, None)
 
@@ -280,7 +281,11 @@ def build_router(settings: Settings) -> Router:
         elif action == "purge" and not banned:  # 删除只对被封禁的人；已经被解封了，按钮是旧的
             toast, alert = t(lang, "toast_not_banned"), True
         elif a in ("ban", "unban", "purge"):
-            await cq.message.edit_reply_markup(reply_markup=user_confirm_kb(uid, a, lang))
+            try:
+                await cq.message.edit_reply_markup(reply_markup=user_confirm_kb(uid, a, lang))
+            except TelegramBadRequest as e:
+                if "not modified" not in str(e):  # 连点两下：确认按钮已经显示出来了
+                    raise
             await answer(t(lang, _confirm_toast(a)))
             return
         elif a == "ban_ok":  # 上面已经查过是否已被封禁；先回应再封禁（同控制按钮消息上的封禁），卡片会显示结果
@@ -306,12 +311,13 @@ def build_router(settings: Settings) -> Router:
 
     # ---------- 回复提示 ----------
 
-    @router.message(F.reply_to_message)
+    # 写着命令的回复不匹配：交给命令处理函数（权限检查才认得出是本机器人的命令），/roll@别的机器人 这类没人处理
+    @router.message(F.reply_to_message, ~F.func(lambda m: (m.text or m.caption or "").startswith("/")))
     async def on_prompt_reply(m: Message, core: Core) -> None:
-        """回复了机器人的提示（“请回复本消息……”）。不是提示、不是点按钮的那个人、或者发的是命令，就交给后面的处理函数。"""
+        """回复了机器人的提示（“请回复本消息……”）。不是提示、不是点按钮的那个人，就交给后面的处理函数。"""
         reply = explicit_reply(m)
         prompt = await core.get_prompt(m.chat.id, reply.message_id) if reply else None
-        if not prompt or not _is_owner(m, prompt) or (m.text or m.caption or "").startswith("/"):
+        if not prompt or not _is_owner(m, prompt):
             raise SkipHandler
         if prompt.kind in ("madd", "mrep"):
             if m.media_group_id:  # 回复的是相册：收齐所有项再一起处理；前面的部分已经开始处理，这几项就算后到的

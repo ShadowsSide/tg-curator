@@ -25,7 +25,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.12"  # 和 Dockerfile 的基础镜像一致
+          python-version: "3.14"  # 和 Dockerfile 的基础镜像一致（镜像固定了补丁版本，这里用 3.14 的最新补丁版本）
           cache: pip
 
       - run: pip install -r requirements.txt -r requirements-dev.txt

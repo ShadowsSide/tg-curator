@@ -155,14 +155,15 @@ class SubmissionsMixin(CoreBase):
 
     async def _merge_target(self, first: Message, items: list[dict]) -> int | None:
         """回复自己的一条投稿（还能修改的）发来的图片视频：可以加到那条投稿里，返回它的编号。
-        审核员改过的稿件投稿人不能再改（见 _save_edit），加不进去，不给这个选择。"""
+        审核员改过的稿件投稿人不能再改（见 _save_edit），加不进去，不给这个选择；
+        按图片视频的规则加不进去的（那条投稿里有文件 / 音频、合起来超过 10 个……）也不给，当成新投稿。"""
         reply = explicit_reply(first)
         if not reply or not media_count(items):
             return None
         found = await self.db.find_by_user_message(first.from_user.id, reply.message_id)
         target = await self.db.get(found[0]) if found else None
         if (target and target.user_id == first.from_user.id and target.status in SUBMITTER_EDITABLE
-                and not target.reviewer_edited):
+                and not target.reviewer_edited and media.add(target.items, items)[1] is None):
             return target.id
         return None
 
@@ -197,6 +198,11 @@ class SubmissionsMixin(CoreBase):
         sub = await self.db.get(sid)
         if not sub or sub.user_id != user_id:
             return notice("invalid_sub")
+        # 封禁时会作废 TA 的草稿，但封禁前一刻才建好的草稿可能漏掉：提交时再查一次，作废这份草稿
+        db_user = await self.db.get_user(user_id)
+        if db_user and db_user.banned:
+            await self.db.transition(sid, ("draft",), "cancelled")
+            return notice("banned")
         err = await self._cooldown(user_id)
         if err:
             return err

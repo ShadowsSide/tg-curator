@@ -68,6 +68,11 @@ async def scenario():
     await asyncio.sleep(1)
     check("non-reviewer plain chat is ignored silently",
           not [x for x in log[n:] if x["method"] == "sendMessage" and str(x["params"].get("chat_id")) == str(REVIEW)])
+    # 回复任何消息都会匹配到回复处理函数：回复里写别的机器人的命令、不认识的命令，不能当成本机器人的命令提示没权限
+    n = len(log); group_msg("/roll@OtherBot", MEMBER, reply_to=ctrl1); group_msg("/foo 随便", MEMBER, reply_to=ctrl1)
+    await asyncio.sleep(1)
+    check("non-reviewer replying with another bot's or an unknown command → ignored silently",
+          not [x for x in log[n:] if x["method"] == "sendMessage" and str(x["params"].get("chat_id")) == str(REVIEW)])
 
     # 名单里的非管理员：可以审核
     n = len(log); group_msg("/no 名单里的人", LISTED, reply_to=ctrl1)

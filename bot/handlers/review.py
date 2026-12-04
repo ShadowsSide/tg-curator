@@ -310,12 +310,13 @@ def build_router(settings: Settings) -> Router:
 
     # ---------- 回复提示 ----------
 
-    @router.message(F.reply_to_message)
+    # 写着命令的回复不匹配：交给命令处理函数（权限检查才认得出是本机器人的命令），/roll@别的机器人 这类没人处理
+    @router.message(F.reply_to_message, ~F.func(lambda m: (m.text or m.caption or "").startswith("/")))
     async def on_prompt_reply(m: Message, core: Core) -> None:
-        """回复了机器人的提示（“请回复本消息……”）。不是提示、不是点按钮的那个人、或者发的是命令，就交给后面的处理函数。"""
+        """回复了机器人的提示（“请回复本消息……”）。不是提示、不是点按钮的那个人，就交给后面的处理函数。"""
         reply = explicit_reply(m)
         prompt = await core.get_prompt(m.chat.id, reply.message_id) if reply else None
-        if not prompt or not _is_owner(m, prompt) or (m.text or m.caption or "").startswith("/"):
+        if not prompt or not _is_owner(m, prompt):
             raise SkipHandler
         if prompt.kind in ("madd", "mrep"):
             if m.media_group_id:  # 回复的是相册：收齐所有项再一起处理；前面的部分已经开始处理，这几项就算后到的

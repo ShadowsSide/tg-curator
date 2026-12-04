@@ -10,8 +10,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 COPY requirements.txt .
+# requirements.txt 是带哈希的锁定文件（由 requirements.in 生成，含全部间接依赖）：同一个提交每次装到的都是同一批文件，
+# --require-hashes 拒绝任何没登记的包或被替换过的文件。
 # 所有依赖在 amd64/arm64 上都有预编译 wheel；--only-binary 保证不会意外走源码编译
-RUN pip install --no-cache-dir --only-binary=:all: -r requirements.txt
+RUN pip install --no-cache-dir --only-binary=:all: --require-hashes -r requirements.txt
 
 COPY bot ./bot
 RUN useradd --create-home app && mkdir -p /app/data && chown app:app /app/data

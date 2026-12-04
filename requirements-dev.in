@@ -5,3 +5,6 @@
 pyflakes==4.1.0
 # 生成锁定文件；CI 用同一版本检查锁定文件是否和 .in 同步（不同版本生成的文件头可能不一样）
 pip-tools==7.7.0
+# 本机提交前检查（.pre-commit-config.yaml，用 prek 运行）和其中的 workflow 安全检查；CI 不用它们
+prek==0.6.0
+zizmor==1.33.1

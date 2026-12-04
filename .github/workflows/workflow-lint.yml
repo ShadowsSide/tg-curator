@@ -1,18 +1,26 @@
-# 改了 .github/ 下的文件时检查 workflow：
+# 改了 .github/、提交前检查配置或开发依赖（zizmor 的版本在里面）时检查 workflow：
 #   - zizmor：安全问题（权限过大、模板注入、凭据留在磁盘上、危险的触发事件等），配置见 .github/zizmor.yml
 #   - actionlint：语法和表达式错误、shell 脚本问题（官方镜像自带 shellcheck）
 # 本地运行（项目根目录下）：
-#   zizmor：临时 venv 里 pip install zizmor，再 zizmor --config .github/zizmor.yml .github/workflows
+#   zizmor：.venv/bin/zizmor --config .github/zizmor.yml .github/workflows（已在 requirements-dev.txt 里；提交前检查也会离线跑它）
 #   actionlint：docker run --rm -v "$PWD:/repo:ro" -w /repo <下面的 ACTIONLINT_IMAGE>
 name: workflow-lint
 
 on:
   push:
     branches: [DEV]
-    paths: [".github/**"]
+    paths:
+      - ".github/**"
+      - ".pre-commit-config.yaml"
+      - "requirements-dev.in"
+      - "requirements-dev.txt"
   pull_request:
     branches: [main, DEV]
-    paths: [".github/**"]
+    paths:
+      - ".github/**"
+      - ".pre-commit-config.yaml"
+      - "requirements-dev.in"
+      - "requirements-dev.txt"
 
 # 默认不给任何权限，每个任务写明自己需要的
 permissions: {}
@@ -28,6 +36,12 @@ env:
 jobs:
   lint:
     name: zizmor + actionlint
+    # 本仓库 DEV → main 的 PR 不重跑：推送到 DEV 时已经对同一个提交跑过（和 test.yml 一样）。
+    # 其他分支和 fork 发来的 PR 照常运行
+    if: >-
+      github.event_name != 'pull_request'
+      || github.head_ref != 'DEV'
+      || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

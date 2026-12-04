@@ -294,6 +294,15 @@ Tests need no token and no network. `tests/test_*.py` are unit tests; `tests/liv
 .venv/bin/python -m pyflakes bot tests
 ```
 
+Pre-commit checks run with [prek](https://github.com/j178/prek) (configured in [.pre-commit-config.yaml](.pre-commit-config.yaml), same format as pre-commit). On `git commit` they run the quick checks: YAML syntax, merge-conflict markers, compileall and pyflakes; when `requirements*` change, whether the lock files match the `.in` files (needs network); when `.github/` changes, zizmor and actionlint. The full test suite is not included; run it before pushing. Install the hook once after installing the dev dependencies:
+
+```bash
+.venv/bin/prek install
+.venv/bin/prek run --all-files   # check every file by hand
+```
+
+actionlint is not in the lock files; install it with `brew install actionlint shellcheck`. Without it that hook is skipped, and CI still checks.
+
 GitHub Actions runs the same checks on pushes to `DEV`, on tags and on PRs from other branches, and only builds images when they pass (PRs from `DEV` reuse the result of the push, and `main` is only updated through such PRs, so it is not tested again).
 
 <details>

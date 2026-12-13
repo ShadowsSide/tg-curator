@@ -1,7 +1,8 @@
 # 运行依赖（装进 Docker 镜像）。改了这里要重新生成 requirements.txt 和 requirements-dev.txt（命令见各自文件头），
 # 两个 .txt 都是带哈希的锁定文件，包含所有间接依赖，安装时用 --require-hashes。
-# 直接依赖固定精确版本：升级 aiogram 前要对照 Bot API 的变化（Dependabot 会提 PR 到 DEV）
-aiogram==3.34.0
-aiosqlite==0.22.1
-tzdata==2026.6
-aiohttp-socks==0.12.0
+# 这里只写版本范围，确切版本只记在 requirements.txt 里。Dependabot 每周提 PR 到 DEV 更新锁定文件；
+# 升级 aiogram 的 PR 合并前要对照 Bot API 的变化
+aiogram>=3.34,<4
+aiosqlite>=0.22,<1
+tzdata>=2026.6
+aiohttp-socks>=0.12,<1

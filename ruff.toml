@@ -1,0 +1,5 @@
+# 代码检查：只开 pyflakes 的规则（F）。不检查代码风格，只找未定义的名字、没用到的 import 和变量等明显错误。
+target-version = "py314"
+
+[lint]
+select = ["F"]

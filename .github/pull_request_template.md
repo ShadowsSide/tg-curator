@@ -17,7 +17,7 @@ Please target the DEV branch; main is only updated through DEV → main PRs.
 ## 验证 / How it was tested
 
 - [ ] 全部测试通过 / All tests pass：`for f in tests/test_*.py tests/live_*.py; do .venv/bin/python "$f" || echo "FAILED: $f"; done`
-- [ ] 静态检查通过 / Lint passes：`.venv/bin/python -m pyflakes bot tests`
+- [ ] 静态检查通过 / Lint passes：`.venv/bin/ruff check .`
 - [ ] 新增或修改的测试在改动前的代码上会失败 / New or changed tests fail on the code before this change
 - [ ] 在真实 Telegram 里试过（改了用户能看到的行为时）/ Tried in real Telegram (for user-visible changes)：
 

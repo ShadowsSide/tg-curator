@@ -17,9 +17,9 @@ repos:
         types: [python]
 
       # 和 CI 的 Lint 一样：只找未定义的名字、没用到的 import 等明显错误，不管代码风格
-      - id: pyflakes
-        name: pyflakes
-        entry: .venv/bin/python -m pyflakes
+      - id: ruff
+        name: ruff
+        entry: .venv/bin/ruff check --force-exclude
         language: system
         types: [python]
 

@@ -2,7 +2,7 @@
 #   - zizmor：安全问题（权限过大、模板注入、凭据留在磁盘上、危险的触发事件等），配置见 .github/zizmor.yml
 #   - actionlint：语法和表达式错误、shell 脚本问题（官方镜像自带 shellcheck）
 # 本地运行（项目根目录下）：
-#   zizmor：.venv/bin/zizmor --config .github/zizmor.yml .github/workflows（已在 requirements-dev.txt 里；提交前检查也会离线跑它）
+#   zizmor：.venv/bin/zizmor --config .github/zizmor.yml .github/workflows（版本锁在 requirements-dev.txt，CI、本机和提交前检查用同一个）
 #   actionlint：docker run --rm -v "$PWD:/repo:ro" -w /repo <下面的 ACTIONLINT_IMAGE>
 name: workflow-lint
 
@@ -51,13 +51,22 @@ jobs:
         with:
           persist-credentials: false
 
-      # 只输出注释，不上传 SARIF（那样要 security-events: write）
-      - uses: zizmorcore/zizmor-action@v0.9.2
+      - uses: actions/setup-python@v7
         with:
-          config: .github/zizmor.yml
-          persona: regular
-          annotations: true  # 默认关闭；只设 advanced-security: false 不会有注释
-          advanced-security: false
+          python-version: "3.14"
+          # 不用 cache: pip（zizmor 的缓存投毒检查）
+
+      # zizmor 用 requirements-dev.txt 里锁定的版本（带哈希），和本机、提交前检查一致；装进工作目录里的 venv
+      - name: Install zizmor
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install --only-binary=:all: --require-hashes -r requirements-dev.txt
+
+      # 在线检查要用 token 读 Action 仓库；--format github 把结果写成 PR 上的注释，不上传 SARIF
+      - name: zizmor
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .venv/bin/zizmor --persona regular --config .github/zizmor.yml --format github .github/workflows/
 
       - name: actionlint
         run: docker run --rm -v "$PWD:/repo:ro" -w /repo "$ACTIONLINT_IMAGE" -color

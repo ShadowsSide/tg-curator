@@ -291,10 +291,10 @@ Tests need no token and no network. `tests/test_*.py` are unit tests; `tests/liv
 
 ```bash
 .venv/bin/python tests/run_all.py
-.venv/bin/python -m pyflakes bot tests
+.venv/bin/ruff check .
 ```
 
-Pre-commit checks run with [prek](https://github.com/j178/prek) (configured in [.pre-commit-config.yaml](.pre-commit-config.yaml), same format as pre-commit). On `git commit` they run the quick checks: YAML syntax, merge-conflict markers, compileall and pyflakes; when `requirements*` change, whether the lock files match the `.in` files (needs network); when `.github/` changes, zizmor and actionlint. The full test suite is not included; run it before pushing. Install the hook once after installing the dev dependencies:
+Pre-commit checks run with [prek](https://github.com/j178/prek) (configured in [.pre-commit-config.yaml](.pre-commit-config.yaml), same format as pre-commit). On `git commit` they run the quick checks: YAML syntax, merge-conflict markers, compileall and ruff; when `requirements*` change, whether the lock files match the `.in` files (needs network); when `.github/` changes, zizmor and actionlint. The full test suite is not included; run it before pushing. Install the hook once after installing the dev dependencies:
 
 ```bash
 .venv/bin/prek install

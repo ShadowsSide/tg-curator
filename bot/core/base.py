@@ -373,13 +373,10 @@ class CoreBase:
         sub = await self.db.get(sid)
         if not sub or not sub.review_msg_id:
             return
-        try:
+        with ignore_not_modified():  # 连点两下：面板已经是这个样子
             await self.bot.edit_message_reply_markup(
                 chat_id=self.s.review_chat_id, message_id=sub.review_msg_id, reply_markup=kb,
             )
-        except TelegramBadRequest as e:
-            if "not modified" not in str(e):  # 连点两下：面板已经是这个样子
-                raise
 
 
 def _reason_line(lang: str, reason: str | None) -> str:
@@ -395,6 +392,16 @@ def explicit_reply(m: Message) -> Message | None:
     if r.forum_topic_created or (m.is_topic_message and r.message_id == m.message_thread_id):
         return None
     return r
+
+
+@contextlib.contextmanager
+def ignore_not_modified():
+    """编辑消息时内容和按钮都没变（多是连点两下），Telegram 报 “message is not modified”：忽略，其他错误照常抛出。"""
+    try:
+        yield
+    except TelegramBadRequest as e:
+        if "not modified" not in str(e):
+            raise
 
 
 def mention(user: TgUser) -> str:

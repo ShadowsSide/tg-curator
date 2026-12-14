@@ -16,14 +16,14 @@ from .. import entities as ent
 from ..album import ALBUM_MERGE_WINDOW
 from ..callbacks import Answer
 from ..config import Settings
-from ..core import NO_PREVIEW, Core, explicit_reply
+from ..core import NO_PREVIEW, Core, explicit_reply, ignore_not_modified
 from ..db import Prompt
 from ..errors import Notice, notice
 from ..permissions import ReviewerCheck, ReviewerOnly, ReviewerPolicy
 from ..i18n import t
 from ..keyboards import AdminUserCB, ReviewCB, route, user_confirm_kb
 from ..media import parse_media_ref
-from ..render import dump_link_preview, extract_item, message_item, user_link
+from ..render import dump_link_preview, extract_item, relay_items, user_link
 from ..timeutil import TimeTooFar, parse_time
 
 MAX_REASON = 500
@@ -281,11 +281,8 @@ def build_router(settings: Settings) -> Router:
         elif action == "purge" and not banned:  # 删除只对被封禁的人；已经被解封了，按钮是旧的
             toast, alert = t(lang, "toast_not_banned"), True
         elif a in ("ban", "unban", "purge"):
-            try:
+            with ignore_not_modified():  # 连点两下：确认按钮已经显示出来了
                 await cq.message.edit_reply_markup(reply_markup=user_confirm_kb(uid, a, lang))
-            except TelegramBadRequest as e:
-                if "not modified" not in str(e):  # 连点两下：确认按钮已经显示出来了
-                    raise
             await answer(t(lang, _confirm_toast(a)))
             return
         elif a == "ban_ok":  # 上面已经查过是否已被封禁；先回应再封禁（同控制按钮消息上的封禁），卡片会显示结果
@@ -299,11 +296,8 @@ def build_router(settings: Settings) -> Router:
             await answer(t(lang, "toast_purging"))
             result = (await core.purge_review_messages(uid)).text(lang)
         text, kb = await core.user_card(uid)
-        try:
+        with ignore_not_modified():
             await cq.message.edit_text(text, reply_markup=kb, link_preview_options=NO_PREVIEW)
-        except TelegramBadRequest as e:
-            if "not modified" not in str(e):
-                raise
         if result:
             await cq.message.reply(result)
         else:
@@ -532,14 +526,12 @@ def build_router(settings: Settings) -> Router:
 
     async def _relay_to_user(cmd: Message, messages: list[Message], core: Core) -> None:
         """cmd：带 /msg 的那条；messages：要转达的全部（单条就是它自己，相册是所有项）。"""
-        body, entities = ent.strip_command(cmd.text or cmd.caption or "", ent.dump(cmd.entities or cmd.caption_entities))
         sid = await _replied_sid(cmd, core)
         if sid is None:
             await cmd.reply(t(core.lang, "reply_to_submission" if explicit_reply(cmd) else "msg_usage_admin"))
             return
-        items = [message_item(x, body, entities) if x.message_id == cmd.message_id
-                 else message_item(x, x.caption or "", ent.dump(x.caption_entities)) for x in messages]
-        if any(it is None for it in items):
+        items = relay_items(cmd, messages)
+        if items is None:
             await cmd.reply(t(core.lang, "msg_empty"))
             return
         err = await core.relay_to_user(sid, _actor(cmd, core.lang), items)

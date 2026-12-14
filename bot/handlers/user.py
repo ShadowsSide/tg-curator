@@ -2,18 +2,17 @@ from __future__ import annotations
 
 from aiogram import F, Router
 from aiogram.enums import ChatType, ContentType
-from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command, CommandStart
 from aiogram.types import CallbackQuery, Message
 
 from .. import entities as ent
 from ..callbacks import Answer
-from ..core import Core, explicit_reply
+from ..core import Core, explicit_reply, ignore_not_modified
 from ..db import SUBMITTER_EDITABLE
 from ..i18n import t
 from ..keyboards import UserCB, UserMediaCB, user_media_kb
 from ..media import parse_media_ref
-from ..render import dump_link_preview, extract_item, message_item
+from ..render import dump_link_preview, extract_item, relay_items
 
 # 用户自己发的内容（能投稿的和不支持的都在内）。其余是置顶、自动删除计时等服务消息，种类多且还在增加，所以列这边。
 # UNKNOWN 是 aiogram 还不认识的新类型，当作内容，至少回一句“不支持”
@@ -102,15 +101,13 @@ def build_router() -> Router:
     async def _relay_to_review(cmd: Message, messages: list[Message], core: Core) -> None:
         """cmd：带 /msg 的那条；messages：要转达的全部（单条就是它自己，相册是所有项）。"""
         lang = core.lang_of(cmd.from_user)
-        body, entities = ent.strip_command(cmd.text or cmd.caption or "", ent.dump(cmd.entities or cmd.caption_entities))
         reply = explicit_reply(cmd)
         found = await core.find_user_message(cmd.from_user.id, reply.message_id) if reply else None
         if not found:
             await cmd.reply(t(lang, "msg_usage_user"))
             return
-        items = [message_item(x, body, entities) if x.message_id == cmd.message_id
-                 else message_item(x, x.caption or "", ent.dump(x.caption_entities)) for x in messages]
-        if any(it is None for it in items):
+        items = relay_items(cmd, messages)
+        if items is None:
             await cmd.reply(t(lang, "msg_empty"))
             return
         err = await core.relay_to_review(found[0], cmd.from_user, items, [x.message_id for x in messages])
@@ -184,12 +181,9 @@ def build_router() -> Router:
             return
         # 打开删除面板；返回、删除失败、或者已经不能改了（审核开始后点旧按钮）：恢复成当前状态的按钮
         panel = a == "mdel" and sub.status in SUBMITTER_EDITABLE
-        try:
+        with ignore_not_modified():
             await cq.message.edit_reply_markup(
                 reply_markup=user_media_kb(sub, lang) if panel else await core.user_keyboard(sub, lang))
-        except TelegramBadRequest as e:
-            if "not modified" not in str(e):
-                raise
         if a == "mdel" and not panel:
             await answer(t(lang, "media_locked"), show_alert=True)
         elif a != "mrm":

@@ -4,7 +4,7 @@
 """
 from __future__ import annotations
 
-from .base import NO_PREVIEW, CoreBase, explicit_reply, mention
+from .base import NO_PREVIEW, CoreBase, explicit_reply, ignore_not_modified, mention
 from .editing import EditingMixin
 from .messaging import MessagingMixin
 from .prompts import PromptsMixin
@@ -13,7 +13,7 @@ from .scheduler import SchedulerMixin
 from .stats import StatsMixin
 from .submissions import SubmissionsMixin
 
-__all__ = ["Core", "NO_PREVIEW", "explicit_reply", "mention"]
+__all__ = ["Core", "NO_PREVIEW", "explicit_reply", "ignore_not_modified", "mention"]
 
 
 class Core(SubmissionsMixin, EditingMixin, ReviewMixin, MessagingMixin, PromptsMixin, StatsMixin, SchedulerMixin,

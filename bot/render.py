@@ -82,6 +82,15 @@ def message_item(m: Message, text: str, entities: list[ent.Entity]) -> dict[str,
     return item
 
 
+def relay_items(cmd: Message, messages: list[Message]) -> list[dict[str, Any]] | None:
+    """/msg 要转达的全部内容。cmd：带 /msg 的那条（去掉命令）；messages：单条就是它自己，相册是所有项，
+    其余几项用各自的说明。有一项不能转达（空文字、不支持的类型）就返回 None。"""
+    body, entities = ent.strip_command(cmd.text or cmd.caption or "", ent.dump(cmd.entities or cmd.caption_entities))
+    items = [message_item(x, body, entities) if x.message_id == cmd.message_id
+             else message_item(x, x.caption or "", ent.dump(x.caption_entities)) for x in messages]
+    return None if any(it is None for it in items) else items
+
+
 def caption_index(items: list[dict[str, Any]]) -> int:
     """相册里承载说明文字（和落款）的那一项：第一条有文字的，没有就是第一条。"""
     return next((i for i, it in enumerate(items) if it.get("text")), 0)

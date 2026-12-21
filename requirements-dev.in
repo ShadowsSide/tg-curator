@@ -3,10 +3,10 @@
 -c requirements.txt
 -r requirements.in
 # 代码检查（CI 和提交前检查都跑）：ruff，只开 pyflakes 的规则，见 ruff.toml
-ruff>=0.17
+ruff>=0.17.7
 # 生成锁定文件；CI 用锁定文件里的同一版本检查锁定文件是否和 .in 同步（不同版本生成的文件头可能不一样）
 pip-tools>=7.7
 # 本机提交前检查（.pre-commit-config.yaml，用 prek 运行）
-prek>=0.6
+prek>=0.6.1
 # workflow 安全检查：提交前检查（离线）和 workflow-lint.yml（在线）用同一个版本
 zizmor>=1.33
